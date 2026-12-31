@@ -318,6 +318,26 @@ main{background:radial-gradient(ellipse 800px 650px at 0% 21%,#350a10 0,transpar
 @media(prefers-reduced-motion:reduce){.hero-backdrop-title .hero-title-letter{animation:none;filter:brightness(1)}}
 
 </style>
+<style>
+/* Touch / small-screen cursor mode. The desktop design is unchanged. */
+@media (prefers-reduced-motion: no-preference){
+ .touch-builder body:not(.motion-off) .agents{display:block!important}
+ .touch-builder body:not(.motion-off) .build-guides{display:block!important}
+ .touch-builder .build-intro{display:none!important}
+ .touch-builder .mobile-agent-muted{display:none!important}
+ .touch-builder .builder-agent{opacity:.83}
+ .touch-builder .builder-agent .agent-label{font-size:10px;padding:2px 4px}
+ .touch-builder .builder-agent .agent-status{display:none}
+ .touch-builder .builder-agent .agent-arrow,.touch-builder .agent-trail{width:11px;height:13px}
+ .touch-builder .frame-size,.touch-builder .frame-label{font-size:9px}
+ /* No hiding or delays for content on touch screens; only guides and cursors animate. */
+ .touch-builder .build-pending,.touch-builder .build-live{opacity:1!important;clip-path:none!important;filter:none!important}
+ .touch-builder .portrait-zone.build-live .portrait-scan{display:none!important}
+}
+@media (prefers-reduced-motion: reduce){
+ .agents,.build-guides,.build-intro{display:none!important}
+}
+</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -607,6 +627,7 @@ const layer=document.querySelector('.agents'), guides=document.querySelector('.b
 const intro=document.querySelector('.build-intro'), swarm=document.querySelector('.intro-swarm');
 const pause=()=>body.classList.contains('motion-off');
 const desktop=()=>innerWidth>760 && matchMedia('(pointer:fine)').matches;
+const mobile=()=>!desktop();
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const ease=t=>1-Math.pow(1-clamp(t,0,1),3);
@@ -639,6 +660,18 @@ function makeAgent(label,color,i) {
  return {node,arrow,tag,status,trail,color,phase:i*2.39996,index:i,x:innerWidth/2,y:innerHeight/2,vx:0,vy:0,angle:0,task:null,idleAt:0};
 }
 agents=palette.map(([name,color],i)=>makeAgent(name,color,i));
+// Six agents on small/touch screens instead of twelve; desktop keeps the full set.
+const mobileIndices=new Set([0,1,3,4,6,9]);
+const visibleAgents=()=>mobile()?agents.filter(a=>mobileIndices.has(a.index)):agents;
+function syncCursorMode(){
+ const touch=mobile();root.classList.toggle('touch-builder',touch);
+ agents.forEach(a=>{
+   const hidden=touch&&!mobileIndices.has(a.index);
+   a.node.classList.toggle('mobile-agent-muted',hidden);
+   a.trail.forEach(t=>t.node.classList.toggle('mobile-agent-muted',hidden));
+ });
+}
+syncCursorMode();
 palette.forEach(([,color],i)=>{
  for(let j=0;j<3;j++){
    const p=document.createElement('i');p.className='intro-particle';const k=i*3+j;
@@ -694,7 +727,7 @@ function enqueue(el,delay=0,hero=false) {
  if(!el||el.dataset.constructed==='true'||el.dataset.buildQueued==='true')return;
  el.dataset.buildQueued='true';
  const type=typeOf(el);
- pending.push({el,type,status:'waiting',ready:performance.now()+delay,hero,agent:null,guide:null,duration:hero?(type==='image'?2280:1890):(type==='text'?1530:type==='image'?1850:1740)});
+ pending.push({el,type,status:'waiting',ready:performance.now()+delay,hero,agent:null,guide:null,duration:(mobile()?.62:1)*(hero?(type==='image'?2280:1890):(type==='text'?1530:type==='image'?1850:1740))});
 }
 function activate(task,agent,now) {
  task.start=now;task.status='working';task.agent=agent;task.guide=makeGuide(task.el);
@@ -733,7 +766,7 @@ function setupObserver(){
    const el=entry.target;
    if(entry.isIntersecting){
     io.unobserve(el);
-    if(!buildOn||pause()||!desktop()){ensureShown(el);el.dataset.constructed='true';return}
+    if(!buildOn||pause()||reduced.matches){ensureShown(el);el.dataset.constructed='true';return}
     enqueue(el,batch++*85);
    }
   })
@@ -751,7 +784,7 @@ function stopBuild(makeVisible=true) {
  if(io)io.disconnect();
 }
 function boot(){
- if(!desktop()||pause()||reduced.matches){
+ if(pause()||reduced.matches){
   stopBuild(true);return;
  }
  buildOn=true;installTime=performance.now();root.classList.add('builder-enabled');
@@ -763,6 +796,12 @@ function boot(){
    heroEls.forEach(el=>el.dataset.constructed='true');didIntro=true;return;
  }
  introStart=performance.now();didIntro=false;
+ // On touch devices skip the full-screen intro: the page remains usable while
+ // the original cursor task/guide animation builds every visible section.
+ if(mobile()){
+   startHeroBuild(introStart);
+   return;
+ }
  body.classList.add('building-intro');intro.classList.add('on');
  agents.forEach((a,i)=>{a.x=innerWidth*.5+Math.cos(i*2.4)*16;a.y=innerHeight*.5+Math.sin(i*2.4)*16;a.trail.forEach(t=>{t.x=a.x;t.y=a.y})});
  // Stagger the reveal with a monogram burst and then live element selection.
@@ -817,7 +856,7 @@ function idleTarget(a,time,now){
  return [lerp(wanderingX,mx,follow),lerp(wanderingY,my,follow)];
 }
 function paintAgent(a,x,y,dt,now,showTags){
- const tx=clamp(x,10,innerWidth-90),ty=clamp(y,12,innerHeight-35);
+ const tx=clamp(x,10,innerWidth-(mobile()?24:90)),ty=clamp(y,12,innerHeight-35);
  const smoothing=1-Math.exp(-dt*(a.task?11:3.0));
  const oldX=a.x,oldY=a.y;
  a.x+= (tx-a.x)*smoothing;a.y+=(ty-a.y)*smoothing;
@@ -825,7 +864,7 @@ function paintAgent(a,x,y,dt,now,showTags){
  if(Math.hypot(vx,vy)>.045){let target=Math.atan2(vy,vx)*180/Math.PI+135;let delta=((target-a.angle+540)%360)-180;a.angle+=delta*.2}
  a.node.style.transform='translate3d('+a.x+'px,'+a.y+'px,0)';
  a.node.classList.toggle('tagless',!showTags);
- a.node.classList.toggle('edge', a.x>innerWidth-170);
+ a.node.classList.toggle('edge', a.x>innerWidth-(mobile()?110:170));
  a.arrow.style.transform='rotate('+a.angle+'deg)';
  let px=a.x,py=a.y;
  const trailSmooth=1-Math.exp(-dt*11);
@@ -839,7 +878,7 @@ function paintAgent(a,x,y,dt,now,showTags){
 function run(now){
  loopId=requestAnimationFrame(run);
  const dt=clamp((now-lastFrame)/1000,.001,.05);lastFrame=now;
- if(!buildOn||pause()||!desktop())return;
+ if(!buildOn||pause()||reduced.matches)return;
  mouseVelocity*=.965;
  const introAge=now-introStart;
  if(!didIntro&&introAge>1500)startHeroBuild(now);
@@ -849,7 +888,7 @@ function run(now){
  if(didIntro){
   const ready=pending.filter(t=>t.ready<=now);
   for(const t of ready){
-    const free=agents.find(a=>!a.task);
+    const free=visibleAgents().find(a=>!a.task);
     if(!free)break;
     pending.splice(pending.indexOf(t),1);
     const r=getRect(t.el);
@@ -860,7 +899,7 @@ function run(now){
   measured.forEach(([t,r])=>renderTask(t,now,r));
   tasks=tasks.filter(t=>t.status!=='done');
  }
- agents.forEach(a=>{
+ visibleAgents().forEach(a=>{
   if(!didIntro){
     const radius=ease((introAge-220)/850)*(70+(a.index*23)%100);
     const theta=a.phase+introAge*.0011;
@@ -876,20 +915,29 @@ function run(now){
   }
  });
 }
-addEventListener('pointermove',e=>{
- if(e.pointerType==='touch')return;
+function trackPointer(e){
+ if(pause()||reduced.matches||e.isPrimary===false)return;
  mouseVelocity=Math.min(85,Math.hypot(e.clientX-mx,e.clientY-my));mx=e.clientX;my=e.clientY;lastPointer=performance.now();
  const glow=document.querySelector('.hero-glow');
  if(glow){glow.style.setProperty('--mx',((mx/innerWidth-.5)*35)+'px');glow.style.setProperty('--my',((my/innerHeight-.5)*35)+'px')}
  const portrait=document.querySelector('.portrait-zone');if(portrait&&buildOn&&!pause()){portrait.style.setProperty('--photo-x',((mx/innerWidth-.5)*13)+'px');portrait.style.setProperty('--photo-y',((my/innerHeight-.5)*7)+'px')}
-},{passive:true});
+}
+addEventListener('pointermove',trackPointer,{passive:true});
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch')trackPointer(e)},{passive:true});
 document.addEventListener('portfolio-motion',e=>{
  if(e.detail){stopBuild(true)}
- else if(desktop()){buildOn=true;didIntro=true;installTime=performance.now();root.classList.add('builder-enabled')}
+ else if(!reduced.matches){buildOn=true;didIntro=true;installTime=performance.now();root.classList.add('builder-enabled')}
 });
 document.addEventListener('focusin', e=>{ const el=e.target.closest('.build-pending,.build-live'); if(!el)return; const task=tasks.find(t=>t.el===el)||pending.find(t=>t.el===el); if(task){complete(task);pending=pending.filter(t=>t!==task);tasks=tasks.filter(t=>t!==task)}else{ensureShown(el);el.dataset.constructed='true'} });
 let wasDesktop=desktop();
-addEventListener('resize',()=>{const d=desktop();if(wasDesktop&&!d)stopBuild(true);if(!wasDesktop&&d&&!pause()){buildOn=true;didIntro=true;installTime=performance.now();root.classList.add('builder-enabled')}wasDesktop=d},{passive:true});
+function refreshCursorMode(){
+ const d=desktop();if(wasDesktop===d)return;
+ stopBuild(true);syncCursorMode();
+ if(!pause()&&!reduced.matches){buildOn=true;didIntro=true;installTime=performance.now();root.classList.add('builder-enabled')}
+ wasDesktop=d;
+}
+addEventListener('resize',refreshCursorMode,{passive:true});
+matchMedia('(pointer:fine)').addEventListener('change',refreshCursorMode);
 reduced.addEventListener('change',()=>{if(reduced.matches)stopBuild(true)});
 boot();loopId=requestAnimationFrame(run);
 })();
